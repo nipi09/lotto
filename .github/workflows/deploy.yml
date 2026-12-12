@@ -6,6 +6,8 @@ on:
   schedule:
     # 매주 토요일 21:30 KST (추첨 후) = 12:30 UTC
     - cron: "30 12 * * 6"
+    # 예비 실행: 매주 일요일 09:17 KST = 00:17 UTC (토요일 실행이 빠졌을 때 대비)
+    - cron: "17 0 * * 0"
   workflow_dispatch:
 
 permissions:
