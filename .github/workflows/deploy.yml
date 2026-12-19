@@ -4,9 +4,12 @@ on:
   push:
     branches: [main]
   schedule:
-    # 매주 토요일 21:30 KST (추첨 후) = 12:30 UTC
-    - cron: "30 12 * * 6"
-    # 예비 실행: 매주 일요일 09:17 KST = 00:17 UTC (토요일 실행이 빠졌을 때 대비)
+    # 추첨은 토요일 20:35 KST, 동행복권 결과 게시는 보통 20:45~21:00.
+    # GitHub 예약 실행은 수십 분 늦거나 빠질 수 있어 토요일에 세 번 돌린다 (cron 은 UTC).
+    - cron: "7 12 * * 6"   # 토 21:07 KST
+    - cron: "37 12 * * 6"  # 토 21:37 KST
+    - cron: "37 13 * * 6"  # 토 22:37 KST
+    # 예비 실행: 일요일 09:17 KST = 00:17 UTC (토요일 실행이 모두 빠졌을 때 대비)
     - cron: "17 0 * * 0"
   workflow_dispatch:
 
@@ -28,10 +31,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 실패해도 저장소에 커밋된 기존 데이터로 배포한다
+      # 이번 주 결과가 아직 없거나 연결이 실패하면 5분 간격으로 다시 시도한다 (최대 6번, 약 25분)
       - name: Update winning numbers
+        id: update
         continue-on-error: true
-        run: python3 scripts/update_lotto.py
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if python3 scripts/update_lotto.py; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 6 ]; then
+              echo "${attempt}번째 시도 실패, 5분 뒤 다시 시도"
+              sleep 300
+            fi
+          done
+          exit 1
+
+      # 끝내 못 받으면 지금 사이트에 올라가 있는 데이터를 유지한다
+      # (저장소의 오래된 데이터로 덮어써서 최신 회차가 사라지는 것을 막는다)
+      - name: Keep live data if update failed
+        if: steps.update.outcome == 'failure'
+        run: |
+          if curl -fsSL "https://nipi09.github.io/lotto/js/lotto-data.js" -o /tmp/live-data.js \
+             && grep -q "window.LOTTO_DRAWS" /tmp/live-data.js; then
+            cp /tmp/live-data.js js/lotto-data.js
+            echo "사이트에 올라가 있던 데이터를 그대로 사용"
+          else
+            echo "사이트 데이터도 못 받아서 저장소 데이터 사용"
+          fi
 
       - name: Build site
         run: |
